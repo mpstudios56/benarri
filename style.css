@@ -203,4 +203,5 @@ a { color: var(--link); }
 .app-banner img { width: 36px; height: 36px; border-radius: 9px; }
 .app-banner span { flex: 1; font-size: 14px; color: var(--body); }
 .app-banner a { font-weight: 800; color: var(--link); text-decoration: none; min-height: 44px; display: grid; place-items: center; padding: 0 6px; }
+.powered { margin: 4px 16px 12px; font-size: 13px; font-weight: 700; color: var(--muted); text-align: center; }
 .offline { margin: 0 16px; font-size: 13px; color: var(--muted); text-align: center; }

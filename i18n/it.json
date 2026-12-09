@@ -48,5 +48,6 @@
   "notifBellOne": "Notifiche: 1 nuova",
   "webAppBanner": "Avete l'app Benarri? La guida si apre anche lì.",
   "webAppOpen": "Apri nell'app",
-  "offlineCopy": "Senza connessione: state vedendo l'ultima copia salvata."
+  "offlineCopy": "Senza connessione: state vedendo l'ultima copia salvata.",
+  "poweredBy": "Realizzato con Benarri"
 }

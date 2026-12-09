@@ -11,6 +11,8 @@
   "use strict";
 
   const API_KEY = (window.BENARRI_CONFIG || {}).apiKey || "";
+  /** Chiave pubblica di licenza di Benarri Host (Play Console): verifica le ricevute nella guida. */
+  const LICENSE_KEY = (window.BENARRI_CONFIG || {}).licenseKey || "";
   const DRIVE = "https://www.googleapis.com/drive/v3/files";
   const LANGS = [["it", "Italiano"], ["en", "English"], ["de", "Deutsch"], ["fr", "Français"], ["es", "Español"]];
   const POLL_MS = 5 * 60 * 1000;
@@ -27,6 +29,7 @@
   let files = {};       // nome file -> id su Drive
   let lang = "it";
   let offline = false;
+  let poweredBy = true; // dicitura "Realizzato con Benarri" (versione Free)
   let stay = null;      // file del soggiorno (date, notifiche, modulo delle letture)
   let inbox = null;     // stato locale delle notifiche di questo soggiorno
   let welcomeOpen = false;
@@ -223,7 +226,7 @@
     const out = [];
     let page = "";
     do {
-      const j = await driveJson(`${DRIVE}?q=${q}&pageSize=200&fields=nextPageToken,files(id,name,mimeType,modifiedTime)&key=${API_KEY}${page ? "&pageToken=" + page : ""}`);
+      const j = await driveJson(`${DRIVE}?q=${q}&pageSize=200&fields=nextPageToken,files(id,name,mimeType,modifiedTime,owners(permissionId))&key=${API_KEY}${page ? "&pageToken=" + page : ""}`);
       out.push(...(j.files || []));
       page = j.nextPageToken || "";
     } while (page);
@@ -242,11 +245,45 @@
     for (const f of list) if (f !== g) fileMap[f.name] = f.id;
     let data = cached && cached.version === version ? cached.guide : null;
     if (!data) data = await download(g.id);
-    store("guide:" + folderId, { version, guide: data, files: fileMap });
+    const owner = ((g.owners || [])[0] || {}).permissionId || null;
+    poweredBy = await showsBranding(data, owner);
+    store("guide:" + folderId, { version, guide: data, files: fileMap, poweredBy });
     const changed = !guide || !cached || cached.version !== version;
     guide = data;
     files = fileMap;
     return { found: true, changed };
+  }
+
+  // ---------- Licenza (come Guide.showsBranding nell'app) ----------
+
+  function b64bytes(b64) { return Uint8Array.from(atob(b64.trim()), (c) => c.charCodeAt(0)); }
+  async function sha256hex(text) {
+    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  /**
+   * La dicitura si toglie solo se la guida lo chiede (branding = false) e contiene una ricevuta Play
+   * Pro o Unlimited con firma valida, pagamento completato e legata al proprietario del file.
+   */
+  async function showsBranding(g, owner) {
+    if (!g || g.branding !== false) return true;
+    if (!owner || !LICENSE_KEY || !window.crypto || !crypto.subtle) return true;
+    try {
+      const key = await crypto.subtle.importKey("spki", b64bytes(LICENSE_KEY), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-1" }, false, ["verify"]);
+      const account = await sha256hex("benarri:" + owner);
+      const products = new Set();
+      for (const r of g.license || []) {
+        const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64bytes(r.signature), new TextEncoder().encode(r.json));
+        if (!ok) continue;
+        const p = JSON.parse(r.json);
+        if (p.purchaseState === 4 || p.obfuscatedAccountId !== account) continue;
+        (p.productIds || [p.productId]).forEach((id) => products.add(id));
+      }
+      const paid = products.has("benarri_unlimited") || products.has("benarri_pro");
+      return !paid;
+    } catch (e) {
+      return true;
+    }
   }
 
   /** Scarica il soggiorno; se l'host l'ha eliminato le sue notifiche spariscono. */
@@ -444,7 +481,8 @@
         iconBox("emergenze", "var(--danger)", "#fff", 40, 22),
         h("span", { class: "txt" }, h("div", { class: "t1" }, textOf(emerg).title), h("div", { class: "t2" }, s("emergSub")))));
     }
-    return h("div", {}, hero, cards, appBanner(), offline ? h("p", { class: "offline" }, s("offlineCopy")) : null);
+    return h("div", {}, hero, cards, poweredBy ? h("p", { class: "powered" }, s("poweredBy")) : null,
+      appBanner(), offline ? h("p", { class: "offline" }, s("offlineCopy")) : null);
   }
 
   function iconBox(name, bg, fg, box, glyph) {
@@ -745,6 +783,7 @@
     if (cached) {
       guide = cached.guide;
       files = cached.files || {};
+      poweredBy = cached.poweredBy !== false;
       lang = initialLang();
       inbox = stayId ? store("stay:" + stayId) : null;
       stay = inbox && inbox.stay ? inbox.stay : null;
